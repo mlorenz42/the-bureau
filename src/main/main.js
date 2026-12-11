@@ -5,7 +5,7 @@ const http = require('http');
 const pty = require('node-pty');
 const { execFile } = require('child_process');
 const { createRoster } = require('./roster');
-const { pollHerdr, watchHerdr, HERDR } = require('./herdr');
+const { pollHerdr, watchHerdr, moveSpace, moveTab, moveTabToSpace, HERDR } = require('./herdr');
 const { createSpeaker } = require('./speaker');
 const { loadSettings } = require('./settings');
 const I18n = require('../shared/i18n');
@@ -352,6 +352,17 @@ ipcMain.on('pty:close', (_event, { id }) => {
   terminal?.kill();
 });
 ipcMain.handle('agents:get', () => roster.snapshot());
+// a move made in the office is shown like one made in Herdr: once Herdr reports the new order
+async function herdrMove(move) {
+  try {
+    return { ok: true, moved: await move() };
+  } catch (error) {
+    return { ok: false, problem: error.message };
+  }
+}
+ipcMain.handle('space:move', (_event, { moved, target, side }) => herdrMove(() => moveSpace(moved, target, side)));
+ipcMain.handle('tab:move', (_event, { moved, target, side }) => herdrMove(() => moveTab(moved, target, side)));
+ipcMain.handle('tab:move-to-space', (_event, { moved, space, target, side }) => herdrMove(() => moveTabToSpace(moved, space, target, side)));
 ipcMain.handle('terminal:font', () => terminalFont());
 ipcMain.handle('follow-focus:get', () => settings.get('followFocus'));
 ipcMain.handle('animations:get', () => settings.get('animations'));

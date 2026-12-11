@@ -690,7 +690,10 @@
       Sprites.drawDesk(ctx, desk, agent, now);
       ctx.restore();
     }
-    Sprites.drawSpaceSigns(ctx, world, scale); // on top of the cubicle colours
+    if (drag?.active && drag.kind === 'tab') {
+      for (const desk of world.desks) if (agentByKey(desk.ownerKey)?.tabId === drag.id) Sprites.drawLiftedCubicle(ctx, desk);
+    }
+    Sprites.drawSpaceSigns(ctx, world, scale, drag?.active && drag.kind === 'space' ? drag.id : null); // on top of the cubicle colours
     Sprites.drawRoomSigns(ctx, world, scale);
 
     for (const character of characters.values()) {
@@ -722,6 +725,7 @@
       else Sprites.drawBubble(ctx, character, bubble.text, scale);
     }
     Sprites.drawPlayerMarker(ctx, player, scale, now);
+    drawDrag();
     drawBeams(now);
     drawUfoFlyby(now);
   }
@@ -813,7 +817,7 @@
     const walking = isWalking();
     const bubbleExpired = [...bubbles.values()].some((bubble) => now - bubble.at > BUBBLE_MS);
     const changed = dirty || walking || wasWalking || bubbleExpired;
-    if (!canvas.clientWidth || (!animate && !changed) || now - last < frameInterval(walking) - 2) {
+    if (!canvas.clientWidth || (!animate && !changed) || now - last < frameInterval(walking || Boolean(drag?.active)) - 2) {
       requestAnimationFrame(frame);
       return;
     }
@@ -971,7 +975,173 @@
     return Math.hypot(character.x - player.x, character.y - player.y) > NEAR_RADIUS;
   }
 
+  // Dragging a space's sign or a cubicle moves that space or the agent's tab in Herdr; the office
+  // follows when Herdr reports the new order. The drag holds ids only, since the office may be
+  // re-planned meanwhile.
+  const DRAG_START_PX = 5;
+  let drag = null;
+
+  function worldPixel(event) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: (event.clientX - rect.left) / scale + camera.x, y: (event.clientY - rect.top) / scale + camera.y };
+  }
+  const within = (point, box) => point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h;
+  const signAt = (point) => Sprites.spaceSignAt(ctx, world, scale, point);
+  const tabAgentAt = (point) => {
+    const agent = deskAt(Math.floor(point.x / TILE), Math.floor(point.y / TILE));
+    return agent?.tabId ? agent : null;
+  };
+
+  // The near side of a neighbour would leave everything where it is, so a neighbour always means its
+  // far side; any other target goes by the half the pointer is over.
+  function dropSide(order, own, target, pointX, middleX) {
+    const offset = order.includes(own) ? order.indexOf(target) - order.indexOf(own) : 0;
+    if (offset === 1) return 'after';
+    if (offset === -1) return 'before';
+    return pointX < middleX ? 'before' : 'after';
+  }
+
+  const spaceAreaAt = (point) =>
+    world.spaceAreas.find((area) => within(point, { x: area.x * TILE, y: (area.y - 2) * TILE, w: area.w * TILE, h: (area.h + 2) * TILE }));
+
+  function spaceDropTarget(point) {
+    const areas = world.spaceAreas;
+    let nearest = null;
+    let nearestDistance = Infinity;
+    for (const area of areas) {
+      const left = (area.x - 1) * TILE;
+      const right = (area.x + area.w + 1) * TILE;
+      const top = (area.y - 2) * TILE;
+      const bottom = (area.y + area.h + 1) * TILE;
+      const distance = Math.hypot(Math.max(left - point.x, 0, point.x - right), Math.max(top - point.y, 0, point.y - bottom));
+      if (distance < nearestDistance) {
+        nearest = area;
+        nearestDistance = distance;
+      }
+    }
+    if (!nearest || nearestDistance > 3 * TILE || nearest.id === drag.id) return null;
+    const side = dropSide(areas.map((area) => area.id), drag.id, nearest.id, point.x, (nearest.x + nearest.w / 2) * TILE);
+    // the bar stands in the gap beside the team the sign goes next to
+    const x = side === 'before' ? nearest.x * TILE - TILE / 2 : (nearest.x + nearest.w) * TILE + TILE / 2;
+    return { id: nearest.id, side, bar: { x, top: (nearest.y - 2) * TILE + 6, bottom: (nearest.y + nearest.h) * TILE } };
+  }
+
+  // Anywhere over a team counts, the own or another. A free desk stands for the place after the tab
+  // before it in reading order, elsewhere the nearest desk with an agent is the target.
+  function tabDropTarget(point) {
+    const area = spaceAreaAt(point);
+    if (!area) return null;
+    const desks = world.desks.filter((desk) => desk.x >= area.x && desk.x < area.x + area.w && desk.y >= area.y && desk.y < area.y + area.h);
+    const taken = (desk) => agentByKey(desk.ownerKey);
+    const middle = (desk) => ({ x: (desk.x + 1.5) * TILE, y: (desk.y + 1.5) * TILE });
+    const over = desks.find((desk) => Math.abs(point.x - middle(desk).x) <= 2.5 * TILE && Math.abs(point.y - middle(desk).y) <= 2.5 * TILE);
+    let target = over;
+    let side = null;
+    if (over && !taken(over)) {
+      const index = desks.indexOf(over);
+      target = desks.slice(0, index).reverse().find(taken);
+      side = 'after';
+      if (!target) {
+        target = desks.slice(index + 1).find(taken);
+        side = 'before';
+      }
+    }
+    if (!target) {
+      const distance = (desk) => Math.hypot(point.x - middle(desk).x, point.y - middle(desk).y);
+      target = desks.filter(taken).sort((a, b) => distance(a) - distance(b))[0];
+    }
+    const agent = target && taken(target);
+    if (!agent?.tabId || agent.tabId === drag.id) return null;
+    const order = [...new Set(snapshot.agents.filter((other) => other.workspaceId === area.id).sort((a, b) => a.tabNumber - b.tabNumber).map((other) => other.tabId))];
+    side = side || dropSide(order, drag.id, agent.tabId, point.x, middle(target).x);
+    const offset = order.indexOf(agent.tabId) - order.indexOf(drag.id);
+    // a free desk right next to its own desk leaves it where it is
+    if (area.id === drag.space && ((offset === 1 && side === 'before') || (offset === -1 && side === 'after'))) return null;
+    // a tab with several agents has several desks: the bar goes before its first or after its last
+    const targetDesks = world.desks.filter((desk) => agentByKey(desk.ownerKey)?.tabId === agent.tabId);
+    const edge = side === 'before' ? targetDesks[0] : targetDesks[targetDesks.length - 1];
+    const x = side === 'before' ? (edge.x - 1) * TILE : (edge.x + 4) * TILE;
+    return { id: agent.tabId, space: area.id, side, bar: { x, top: (edge.y - 1) * TILE + 10, bottom: (edge.y + 4) * TILE - 4 } };
+  }
+
+  function endDrag() {
+    drag = null;
+    canvas.style.cursor = '';
+    markDirty();
+  }
+
+  window.addEventListener(
+    'mousemove',
+    (event) => {
+      if (!drag) return;
+      if (!drag.active && Math.hypot(event.clientX - drag.down.clientX, event.clientY - drag.down.clientY) < DRAG_START_PX) return;
+      drag.active = true;
+      keys.clear();
+      drag.point = worldPixel(event);
+      drag.target = drag.kind === 'space' ? spaceDropTarget(drag.point) : tabDropTarget(drag.point);
+      canvas.style.cursor = 'grabbing';
+      markDirty();
+    },
+    true,
+  );
+  window.addEventListener(
+    'mouseup',
+    (event) => {
+      if (!drag) return;
+      const ended = drag;
+      endDrag();
+      if (!ended.active) {
+        clickOffice(ended.down);
+        return;
+      }
+      // let go anywhere but over the office, the drag is called off
+      if (event.target !== canvas || !ended.target) return;
+      const { id, target } = ended;
+      const moved =
+        ended.kind === 'space'
+          ? window.office.moveSpace(id, target.id, target.side)
+          : target.space === ended.space
+            ? window.office.moveTab(id, target.id, target.side)
+            : window.office.moveTabToSpace(id, target.space, target.id, target.side);
+      moved.then((result) => {
+        if (result.ok) return;
+        errorBox.textContent = result.problem;
+        errorBox.classList.remove('hidden');
+      });
+    },
+    true,
+  );
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (!drag || event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      endDrag();
+    },
+    true,
+  );
+  window.addEventListener('blur', () => drag && endDrag());
+
+  function drawDrag() {
+    if (!drag?.active) return;
+    if (drag.target) Sprites.drawDropBar(ctx, drag.target.bar, scale);
+    if (drag.kind === 'space') {
+      Sprites.drawSpaceDrag(ctx, world, scale, drag);
+      return;
+    }
+    const desk = world.desks.find((candidate) => agentByKey(candidate.ownerKey)?.tabId === drag.id);
+    if (!desk) return;
+    // the agent's rug with its name and tab hangs on the pointer
+    ctx.save();
+    ctx.globalAlpha = 0.9;
+    ctx.translate(drag.point.x - drag.start.x, drag.point.y - drag.start.y);
+    Sprites.drawDeskRug(ctx, desk, agentByKey(desk.ownerKey), false);
+    ctx.restore();
+  }
+
   canvas.addEventListener('mousemove', (event) => {
+    if (!drag) canvas.style.cursor = signAt(worldPixel(event)) || tabAgentAt(worldPixel(event)) ? 'grab' : '';
     const rect = canvas.getBoundingClientRect();
     const worldX = (event.clientX - rect.left) / scale / TILE + camera.x / TILE - 0.5;
     const worldY = (event.clientY - rect.top) / scale / TILE + camera.y / TILE - 0.5;
@@ -987,6 +1157,25 @@
 
   canvas.addEventListener('mousedown', (event) => {
     markDirty();
+    const point = worldPixel(event);
+    const sign = signAt(point);
+    const tabAgent = !sign && tabAgentAt(point);
+    if (sign || tabAgent) {
+      // a terminal keeps the keyboard; a plain click acts on release as before
+      event.preventDefault();
+      const start = { down: event, start: point, point, active: false, target: null };
+      if (sign) {
+        const rect = Sprites.spaceSignRect(ctx, sign, scale);
+        drag = { ...start, kind: 'space', id: sign.id, grab: { x: point.x - rect.x, y: point.y - rect.y } };
+      } else {
+        drag = { ...start, kind: 'tab', id: tabAgent.tabId, space: tabAgent.workspaceId };
+      }
+      return;
+    }
+    clickOffice(event);
+  });
+
+  function clickOffice(event) {
     const rect = canvas.getBoundingClientRect();
     const worldX = (event.clientX - rect.left) / scale / TILE + camera.x / TILE - 0.5;
     const worldY = (event.clientY - rect.top) / scale / TILE + camera.y / TILE - 0.5;
@@ -1023,7 +1212,7 @@
     player.target = goal;
     player.path = findPath(world, player, goal).slice(1);
     document.activeElement?.blur?.();
-  });
+  }
 
   window.office.onAgents((next) => {
     errorBox.classList.add('hidden');

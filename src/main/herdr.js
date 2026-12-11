@@ -41,9 +41,15 @@ async function pollHerdr() {
     herdr('workspace', 'list'),
   ]);
   const tabs = new Map(tabList.tabs.map((tab) => [tab.tab_id, tab]));
+  // a moved tab keeps its number, only its place in the list tells where it is now
+  const placeInSpace = new Map();
+  const tabPlace = new Map(tabList.tabs.map((tab) => {
+    placeInSpace.set(tab.workspace_id, (placeInSpace.get(tab.workspace_id) || 0) + 1);
+    return [tab.tab_id, placeInSpace.get(tab.workspace_id)];
+  }));
   const spaces = new Map(workspaceList.workspaces.map((workspace) => [workspace.workspace_id, workspace]));
   return agentList.agents
-    .map((herdrAgent) => toAgent(herdrAgent, tabs.get(herdrAgent.tab_id), spaces.get(herdrAgent.workspace_id)))
+    .map((herdrAgent) => toAgent(herdrAgent, tabs.get(herdrAgent.tab_id), tabPlace.get(herdrAgent.tab_id), spaces.get(herdrAgent.workspace_id)))
     .map(withFakeStatus);
 }
 
@@ -55,17 +61,18 @@ function withFakeStatus(agent) {
   return FAKE_STATUS[agent.paneId] ? { ...agent, status: FAKE_STATUS[agent.paneId] } : agent;
 }
 
-function toAgent(herdrAgent, tab, space) {
+function toAgent(herdrAgent, tab, tabPlace, space) {
   return {
     sessionId: herdrAgent.agent_session?.value || null,
     terminalId: herdrAgent.terminal_id,
     paneId: herdrAgent.pane_id,
     workspaceId: herdrAgent.workspace_id,
+    tabId: herdrAgent.tab_id,
     kind: herdrAgent.agent,
     status: herdrAgent.agent_status || 'unknown',
     focused: Boolean(herdrAgent.focused),
     task: tab?.label || herdrAgent.terminal_title_stripped || herdrAgent.cwd,
-    tabNumber: tab?.number ?? 0,
+    tabNumber: tabPlace ?? 0,
     space: space?.label || herdrAgent.workspace_id,
     spaceNumber: space?.number ?? 0,
     cwd: herdrAgent.cwd,
@@ -79,6 +86,88 @@ const STRUCTURE_EVENTS = [
   'pane.created', 'pane.closed', 'pane.moved', 'pane.exited', 'pane.agent_detected', 'pane.focused',
 ];
 const RECONNECT_MS = 3000;
+
+const REQUEST_TIMEOUT_MS = 3000;
+
+// one connection per request, so a reply never mixes with the events of the watcher's connection
+function herdrRequest(method, params) {
+  return new Promise((resolve, reject) => {
+    const connection = net.createConnection(SOCKET);
+    let buffer = '';
+    const fail = (error) => {
+      connection.destroy();
+      reject(error);
+    };
+    connection.setTimeout(REQUEST_TIMEOUT_MS, () => fail(new Error(`herdr ${method}: no answer`)));
+    connection.on('connect', () => connection.write(`${JSON.stringify({ id: 'the-bureau-request', method, params })}\n`));
+    connection.on('data', (chunk) => {
+      buffer += chunk;
+      const newline = buffer.indexOf('\n');
+      if (newline < 0) return;
+      connection.end();
+      try {
+        const reply = JSON.parse(buffer.slice(0, newline));
+        if (reply.error) reject(new Error(`herdr ${method}: ${reply.error.message}`));
+        else resolve(reply.result);
+      } catch (error) {
+        reject(error);
+      }
+    });
+    connection.on('error', fail);
+  });
+}
+
+// Herdr's lists also hold spaces and tabs without agents, which the office never shows: "after"
+// means directly after the target in Herdr's list, so such an entry keeps its place behind it.
+function moveTarget(order, moved, target, side) {
+  if (!order.includes(moved) || !order.includes(target) || moved === target) return null;
+  const rest = order.filter((id) => id !== moved);
+  const insertAt = rest.indexOf(target) + (side === 'after' ? 1 : 0);
+  const result = [...rest.slice(0, insertAt), moved, ...rest.slice(insertAt)];
+  return { changed: result.join() !== order.join(), before: rest[insertAt] ?? null };
+}
+
+async function moveSpace(moved, target, side) {
+  const { workspaces } = await herdr('workspace', 'list');
+  const order = [...workspaces].sort((a, b) => a.number - b.number).map((workspace) => workspace.workspace_id);
+  const move = moveTarget(order, moved, target, side);
+  if (!move) throw new Error(`herdr: no space ${order.includes(moved) ? target : moved}`);
+  if (!move.changed) return false;
+  await herdrRequest('workspace.move_block', { workspace_ids: [moved], before_workspace_id: move.before });
+  return true;
+}
+
+async function moveTab(moved, target, side) {
+  const space = target.split(':')[0];
+  const { tabs } = await herdr('tab', 'list', '--workspace', space);
+  const order = tabs.map((tab) => tab.tab_id);
+  const move = moveTarget(order, moved, target, side);
+  if (!move) throw new Error(`herdr: no tab ${order.includes(moved) ? target : moved} in ${space}`);
+  if (!move.changed) return false;
+  // insert_index counts in the list before the tab is taken out; the length means the end
+  await herdrRequest('tab.move', { tab_id: moved, insert_index: move.before ? order.indexOf(move.before) : order.length });
+  return true;
+}
+
+// Herdr moves tabs only within their space; across spaces it moves the tab's pane, which keeps its
+// process and terminal, into a new tab there, and closes the emptied tab.
+async function moveTabToSpace(moved, space, target, side) {
+  const [{ panes }, { tabs }] = await Promise.all([herdr('pane', 'list'), herdr('tab', 'list')]);
+  const tab = tabs.find((candidate) => candidate.tab_id === moved);
+  if (!tab) throw new Error(`herdr: no tab ${moved}`);
+  const tabPanes = panes.filter((pane) => pane.tab_id === moved);
+  if (tabPanes.length !== 1) throw new Error(`herdr: tab "${tab.label}" has ${tabPanes.length} panes, only a tab with one pane moves to another space`);
+  const position = tabs.filter((candidate) => candidate.workspace_id === tab.workspace_id).indexOf(tab) + 1;
+  // an unnamed tab shows its position, which passed on would become its fixed name
+  const label = tab.label === String(position) ? null : tab.label;
+  const { move_result: result } = await herdrRequest('pane.move', {
+    pane_id: tabPanes[0].pane_id,
+    destination: { type: 'new_tab', workspace_id: space, label },
+    focus: false,
+  });
+  if (target) await moveTab(result.pane.tab_id, target, side);
+  return true;
+}
 
 function watchHerdr(onChange) {
   let socket = null;
@@ -124,4 +213,4 @@ function watchHerdr(onChange) {
   };
 }
 
-module.exports = { pollHerdr, watchHerdr, HERDR };
+module.exports = { pollHerdr, watchHerdr, moveSpace, moveTab, moveTabToSpace, moveTarget, HERDR };

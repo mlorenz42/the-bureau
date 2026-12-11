@@ -1469,31 +1469,83 @@
   // status tints of the cubicles. They repeat after the eighth team.
   const SIGN_COLORS = ['#5b21b6', '#0f766e', '#9f1239', '#1e3a8a', '#78350f', '#86198f', '#3f6212', '#334155'];
 
-  function drawSpaceSigns(ctx, world, scale = 1) {
+  // Drawing and the drag in the office both go by this rectangle, in world pixels. At most about
+  // two rows high (the free row above the team and a little above that), so a tiny office shrinks
+  // the plate a little instead of letting it reach into the hall.
+  function spaceSignRect(ctx, area, scale) {
+    const fit = Math.min(1, (2 * TILE - 8) / (25 / scale));
+    const size = (15 / scale) * fit;
+    const padX = (13 / scale) * fit; // room for the round ends of the pill
+    const h = (25 / scale) * fit;
+    ctx.save();
+    ctx.font = `600 ${size}px -apple-system, system-ui, sans-serif`;
+    const w = ctx.measureText(area.label).width + padX * 2;
+    ctx.restore();
+    // bottom edge on the cubicles' back wall, growing upwards
+    return { x: area.x * TILE + 6, y: area.y * TILE + 12 - h, w, h, size, padX };
+  }
+
+  function spaceSignAt(ctx, world, scale, point) {
+    return world.spaceAreas.find((area) => {
+      if (!area.label) return false;
+      const sign = spaceSignRect(ctx, area, scale);
+      return point.x >= sign.x && point.x <= sign.x + sign.w && point.y >= sign.y && point.y <= sign.y + sign.h;
+    });
+  }
+
+  function drawSpaceSign(ctx, area, sign, scale) {
+    ctx.save();
+    ctx.font = `600 ${sign.size}px -apple-system, system-ui, sans-serif`;
+    floatShadow(ctx, scale);
+    ctx.fillStyle = SIGN_COLORS[area.colorIndex % SIGN_COLORS.length];
+    roundRect(ctx, sign.x, sign.y, sign.w, sign.h, sign.h / 2);
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(area.label, sign.x + sign.padX, sign.y + sign.h / 2 + 0.5 / scale);
+    ctx.restore();
+  }
+
+  function drawSpaceSigns(ctx, world, scale = 1, draggedId = null) {
     for (const area of world.spaceAreas) {
       if (!area.label) continue;
-      // at most about two rows high (the free row above the team and a little above that), so a
-      // tiny office shrinks the plate a little instead of letting it reach into the hall
-      const fit = Math.min(1, (2 * TILE - 8) / (25 / scale));
-      const size = (15 / scale) * fit;
-      const padX = (13 / scale) * fit; // room for the round ends of the pill
-      const height = (25 / scale) * fit;
       ctx.save();
-      ctx.font = `600 ${size}px -apple-system, system-ui, sans-serif`;
-      const width = ctx.measureText(area.label).width + padX * 2;
-      const x = area.x * TILE + 6;
-      const y = area.y * TILE + 12 - height; // bottom edge on the cubicles' back wall, growing upwards
-      floatShadow(ctx, scale);
-      ctx.fillStyle = SIGN_COLORS[area.colorIndex % SIGN_COLORS.length];
-      roundRect(ctx, x, y, width, height, height / 2);
-      ctx.fill();
-      ctx.shadowColor = 'transparent';
-      ctx.fillStyle = '#f8fafc';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(area.label, x + padX, y + height / 2 + 0.5 / scale);
+      // the plate being dragged stays as a faint outline of where it came from
+      if (area.id === draggedId) ctx.globalAlpha = 0.35;
+      drawSpaceSign(ctx, area, spaceSignRect(ctx, area, scale), scale);
       ctx.restore();
     }
+  }
+
+  function drawDropBar(ctx, { x, top, bottom }, scale) {
+    const width = 6 / scale;
+    ctx.save();
+    ctx.fillStyle = '#d97757';
+    roundRect(ctx, x - width / 2, top, width, bottom - top, width / 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // drag: { id, point, grab }, positions in world pixels
+  function drawSpaceDrag(ctx, world, scale, drag) {
+    const area = world.spaceAreas.find((candidate) => candidate.id === drag.id);
+    if (!area) return;
+    const sign = spaceSignRect(ctx, area, scale);
+    ctx.save();
+    ctx.globalAlpha = 0.9;
+    drawSpaceSign(ctx, area, { ...sign, x: drag.point.x - drag.grab.x, y: drag.point.y - drag.grab.y }, scale);
+    ctx.restore();
+  }
+
+  // the cubicle of the tab being dragged stays as a faint outline of where it came from
+  function drawLiftedCubicle(ctx, desk) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 22, 28, 0.5)';
+    roundRect(ctx, (desk.x - 1) * TILE + 6, (desk.y - 1) * TILE + 13, 5 * TILE - 12, 5 * TILE - 13, AREA_RADIUS);
+    ctx.fill();
+    ctx.restore();
   }
 
   function drawPartitions(ctx, world) {
@@ -2173,6 +2225,11 @@
     drawSpaceAreas,
     drawPartitions,
     drawSpaceSigns,
+    spaceSignRect,
+    spaceSignAt,
+    drawSpaceDrag,
+    drawDropBar,
+    drawLiftedCubicle,
     drawDecor,
     drawDesk,
     drawBossDesk,

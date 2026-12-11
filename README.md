@@ -16,6 +16,8 @@ left, a shell top right, the office bottom right.
 - **Subagents:** a UFO beams them into a meeting pod next to their agent.
 - **You** are the alien: while nobody waits, you walk to whichever agent's tab Herdr shows. Click an
   agent or its desk to jump to its tab.
+- **Rearrange:** drag a space's sign or an agent's cubicle to move the space or the tab in Herdr,
+  also into another space.
 - **Shortcuts:** on the rugs by the entrance and in the Help menu (⌘/).
 
 ## Requirements
