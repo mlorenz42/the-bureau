@@ -365,7 +365,6 @@ function sendTheme() {
   send('theme', currentTheme());
 }
 ipcMain.handle('theme:get', () => currentTheme());
-nativeTheme.on('updated', sendTheme);
 // the terminal text size chosen with View > Bigger/Smaller Text; null = the size from Terminal.app
 ipcMain.handle('terminal-font-size:get', () => settings.get('terminalFontSize') ?? null);
 ipcMain.on('terminal-font-size:set', (_event, size) => settings.set('terminalFontSize', size));
@@ -378,6 +377,8 @@ ipcMain.on('herdr:focus', (_event, { paneId }) => {
 app.whenReady().then(() => {
   i18n = I18n.create(uiLanguage());
   settings = loadSettings(path.join(app.getPath('userData'), 'settings.json'));
+  // macOS can report a theme change while the app is still starting, and the theme reads the settings
+  nativeTheme.on('updated', sendTheme);
   roster = createRoster(path.join(app.getPath('userData'), 'roster.json'), settings.get('names'));
   speaker = createSpeaker(i18n.lang);
   installMenu();
