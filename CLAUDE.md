@@ -66,7 +66,7 @@ pane toggles, state in localStorage), `world.js` → `World`, `sprites.js` → `
   (name tags, plates, room names) is sized in screen pixels by dividing by `scale`.
 
 **Visual rules** (keep them when adding things):
-- Colour means status only: green working, grey idle, blue done, orange needs you
+- Colour means status only: blue working, grey idle, green done, orange needs you
   (`theme.cubicleTints`, `STATUS_COLORS`). Decor stays muted and out of those hues. Light and dark
   themes live in `THEMES` in `sprites.js`.
 - Three corner radii: small ones on furniture, `AREA_RADIUS` for everything on the floor,

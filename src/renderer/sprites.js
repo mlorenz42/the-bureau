@@ -8,9 +8,9 @@
   const PANTS = ['#2d3748', '#3b3b4f', '#4a3b2c', '#28394a'];
 
   const STATUS_COLORS = {
-    working: '#4ade80',
+    working: '#60a5fa',
     blocked: '#f97316',
-    done: '#60a5fa',
+    done: '#4ade80',
     idle: '#f8fafc',
     unknown: '#6b7280',
   };
@@ -43,9 +43,9 @@
       partition: { face: '#d9d4cb', edge: '#9b958b' },
       teamCarpet: { carpet: '#e1e4ea', weave: '#d6dae2', edge: '#a3abb8' },
       cubicleTints: {
-        working: 'rgba(120,200,145,0.82)',
+        working: 'rgba(120,165,230,0.82)',
         blocked: 'rgba(240,150,85,0.85)',
-        done: 'rgba(120,165,230,0.82)',
+        done: 'rgba(120,200,145,0.82)',
         idle: 'rgba(150,158,172,0.82)',
         empty: 'rgba(232,235,240,0.78)',
       },
@@ -70,9 +70,9 @@
       partition: { face: '#5d6470', edge: '#3c424c' },
       teamCarpet: { carpet: '#2a2e35', weave: '#2e333b', edge: '#4a515d' },
       cubicleTints: {
-        working: 'rgba(46,125,80,0.78)',
+        working: 'rgba(52,90,160,0.8)',
         blocked: 'rgba(190,100,40,0.82)',
-        done: 'rgba(52,90,160,0.8)',
+        done: 'rgba(46,125,80,0.78)',
         idle: 'rgba(72,78,90,0.85)',
         empty: 'rgba(255,255,255,0.03)',
       },
@@ -924,9 +924,9 @@
       ctx.fillStyle = '#111827';
       roundRect(ctx, 8, -17, 4, 7, 1);
       ctx.fill();
-      ctx.shadowColor = '#93c5fd';
+      ctx.shadowColor = '#e5e7eb'; // neutral: blue and green mean status
       ctx.shadowBlur = 4;
-      ctx.fillStyle = '#bfdbfe';
+      ctx.fillStyle = '#f1f5f9';
       ctx.fillRect(8.7, -16.2, 2.6, 5.2);
       ctx.restore();
     } else if (activity === 'paper') {
@@ -1920,9 +1920,9 @@
 
     let screen = '#151b26';
     if (agent) {
-      if (agent.status === 'working') screen = `hsl(150, 55%, ${30 + 8 * Math.sin(time / 300)}%)`;
+      if (agent.status === 'working') screen = `hsl(218, 62%, ${34 + 8 * Math.sin(time / 300)}%)`;
       else if (agent.status === 'blocked') screen = '#b4471a';
-      else if (agent.status === 'done') screen = '#2456c9';
+      else if (agent.status === 'done') screen = '#1f8a4c';
       else screen = '#2a3446';
     }
     ctx.fillStyle = '#4b5563';

@@ -7,8 +7,8 @@ left, a shell top right, the office bottom right.
 ![The office](assets/screenshot.png)
 
 - **Teams:** each Herdr space is a team area; every agent has a cubicle with its name and tab.
-- **Status at a glance:** the cubicle floor is green while the agent works, grey when it is idle,
-  blue when it is done and orange when it needs you.
+- **Status at a glance:** the cubicle floor is blue while the agent works, grey when it is idle,
+  green when it is done and orange when it needs you.
 - **Needs you:** the agent walks into your office, the others wait on the chairs outside. Agents
   also say "… is done" or "… needs you" out loud.
 - **Nothing to do:** idle agents drink coffee, read the paper or stretch at their desk, or take a
