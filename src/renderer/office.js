@@ -260,18 +260,23 @@
     if (waiting || !focusChanged || !focused || keys.size) return;
     const character = characters.get(focused.key);
     if (!character || pinnedKey === focused.key) return;
+    // an agent on a break is called back to its desk and I meet it there
+    if (loungeSeatByKey.has(focused.key) && callToDesk(focused)) return;
     pinnedKey = focused.key;
     nearCandidate = { key: focused.key, since: 0, shown: true };
     // walk to where the agent is going, not where it is: a new agent spawns at the entrance
     // and only gets its desk once targets are assigned
     assignTargets();
+    if (loungeSeatByKey.has(focused.key) && callToDesk(focused)) return; // just sent to the lounge
     walkBeside(focused.key, character.target || character);
   }
 
   // Walking over to an agent on my own (following its tab, or a click): whenever the agent heads
   // somewhere else, on the way or after I got there (from the lounge back to its desk, say), the
-  // alien goes along. That ends when I walk by hand or go to my office. Standing next to a
-  // neighbour does not open that neighbour's tab, which is only for places I walk to myself.
+  // alien goes along, except into the lounge: when the agent has nothing left to do and goes for a
+  // break, I go back to my office. Keeping company ends when I walk by hand or go to my office.
+  // Standing next to a neighbour does not open that neighbour's tab, which is only for places I
+  // walk to myself.
   let escort = null; // { key, destination } while I keep an agent company
   let walkedByHand = false;
 
@@ -288,6 +293,10 @@
     const character = characters.get(escort.key);
     if (!character || character.leaving) {
       escort = null; // the agent is gone
+      return;
+    }
+    if (loungeSeatByKey.has(escort.key)) {
+      goToOffice(); // off for a break: I don't follow it into the lounge
       return;
     }
     if (character.target && character.target !== escort.destination) walkBeside(escort.key, character.target);
@@ -893,16 +902,23 @@
 
   // Calling an agent: Herdr shows its tab, it leaves the lounge for its desk and I walk there.
   function visitDesk(agent) {
+    if (!callToDesk(agent)) return;
+    showInHerdr(agent);
+    window.Terminals.focusHerdr();
+  }
+
+  // The agent stays at its desk until its status changes, and I meet it there: I never sit down
+  // in the lounge next to someone.
+  function callToDesk(agent) {
     const character = characters.get(agent.key);
     const desk = world.deskByKey.get(agent.key);
-    if (!character || !desk || !agent.paneId) return;
+    if (!character || !desk || !agent.paneId) return false;
     character.summonedFor = agent.statusSince;
     character.breakUntil = 0;
     pinnedKey = agent.key;
     nearCandidate = { key: agent.key, since: 0, shown: true };
-    showInHerdr(agent);
-    window.Terminals.focusHerdr();
     walkBeside(agent.key, desk.chair);
+    return true;
   }
 
   // The agent whose cubicle contains this tile: the whole cubicle from its back wall down to the
