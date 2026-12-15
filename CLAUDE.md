@@ -69,6 +69,9 @@ pane toggles, state in localStorage), `world.js` → `World`, `sprites.js` → `
 - Colour means status only: blue working, grey idle, green done, orange needs you
   (`theme.cubicleTints`, `STATUS_COLORS`). Decor stays muted and out of those hues. Light and dark
   themes live in `THEMES` in `sprites.js`.
+- The one exception is the interaction accent `#d97757` (muted terracotta, distinct from the
+  status orange `#f97316`): it marks what you are doing right now — splitters on hover and drag,
+  the active shell tab, the focused agent's name tag, the drop bar while dragging a space or tab.
 - Three corner radii: small ones on furniture, `AREA_RADIUS` for everything on the floor,
   `floatRadius()` for everything floating (pill when one line high). One `floatShadow()` for
   floating things; floor items cast none. Two font weights: 400 for text, 600 for names and titles.
