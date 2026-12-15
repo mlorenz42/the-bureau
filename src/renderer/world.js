@@ -116,47 +116,28 @@
   }
 
   function assignSeats(group, memory, maxRows) {
-    const space = memory[group.id] || { capacity: 0, slots: {} };
+    const space = memory[group.id] || { capacity: 0 };
     memory[group.id] = space;
-    for (const key of Object.keys(space.slots)) if (!group.keys.includes(key)) delete space.slots[key];
-    // Desks follow the tab order: the agents fill the desks they hold in tab order, so a tab moved in
-    // Herdr moves its desk, and a closed tab leaves its desk free without anyone moving up.
-    const inTabOrder = () => {
-      const seated = group.keys.filter((key) => space.slots[key] !== undefined);
-      const held = seated.map((key) => space.slots[key]).sort((a, b) => a - b);
-      seated.forEach((key, index) => {
-        space.slots[key] = held[index];
-      });
-    };
-    inTabOrder();
-    const taken = new Set(Object.values(space.slots));
-    let outOfOrder = false;
-    group.keys.forEach((key, index) => {
-      if (space.slots[key] !== undefined) return;
-      // a free desk between its tab neighbours' desks moves nobody; failing that the first free desk
-      const before = Math.max(-1, ...group.keys.slice(0, index).map((other) => space.slots[other] ?? -1));
-      const after = Math.min(...group.keys.slice(index + 1).map((other) => space.slots[other] ?? Infinity), Math.max(space.capacity, before + 1));
-      let slot = before + 1;
-      while (slot < after && taken.has(slot)) slot += 1;
-      if (slot >= after) {
-        slot = 0;
-        while (taken.has(slot)) slot += 1;
-        outOfOrder = true;
-      }
-      space.slots[key] = slot;
-      taken.add(slot);
-    });
-    if (outOfOrder) inTabOrder();
-    const highest = Math.max(-1, ...taken) + 1;
+    delete space.slots; // seats remembered by earlier versions
+    // Desks follow Herdr's tab order without gaps, the way Herdr numbers its tabs: a tab moved in
+    // Herdr moves its desk, and when tabs close the ones behind them move up. An agent keeps its
+    // name, which belongs to its terminal, not to its desk.
     // A team grows and shrinks in whole rows of desks: with at least one free desk, rounded up to a
     // full row. So a new or closed tab only rearranges the office when a row fills up or empties,
     // and each team is a full rectangle.
-    const needed = Math.max(highest, group.keys.length + RESERVED_DESKS);
+    const needed = group.keys.length + RESERVED_DESKS;
     const fullRows = (count) => Math.ceil(count / columnsFor(count, maxRows)) * columnsFor(count, maxRows);
-    const tooBig = space.capacity >= fullRows(needed) + columnsFor(space.capacity, maxRows);
-    if (space.capacity < needed || tooBig || space.capacity !== fullRows(space.capacity)) space.capacity = fullRows(needed);
+    // keep the size while it has room and at most one whole row stands empty (room for new tabs
+    // that saves rearranging the office), else take the smallest size that fits
+    const keeps =
+      space.capacity >= needed &&
+      space.capacity === fullRows(space.capacity) &&
+      space.capacity - group.keys.length < 2 * columnsFor(space.capacity, maxRows);
+    if (!keeps) space.capacity = fullRows(needed);
     const seats = new Array(space.capacity).fill(null);
-    for (const [key, slot] of Object.entries(space.slots)) seats[slot] = key;
+    group.keys.forEach((key, index) => {
+      seats[index] = key;
+    });
     return seats;
   }
 
