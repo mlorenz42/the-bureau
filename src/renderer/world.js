@@ -33,6 +33,7 @@
   const MIN_ROOM_WIDTH = 14;
   const MAX_ROOM_WIDTH = 20;
 
+  const SPACE_COLORS = 8; // as many as SIGN_COLORS in sprites.js
   const RESERVED_DESKS = 1; // a team always has a free desk for its next tab
   // All teams are at most maxRows desks deep (2, 3 or 4, whatever fits the window best), so the
   // teams of a band end at about the same line; a bigger team gets wider instead of deeper.
@@ -55,8 +56,19 @@
     const top = openSpaceTop(roomHeight);
     let y = top;
     let bandHeight = 0;
-    [...groups.values()].forEach((group, colorIndex) => {
+    // Each space keeps its colour as long as it exists, wherever it moves; a new space gets the
+    // first colour no other space has (with more spaces than colours, they repeat).
+    const usedColors = new Set([...groups.keys()].map((id) => memory[id]?.color).filter((color) => color !== undefined));
+    [...groups.values()].forEach((group) => {
       const members = assignSeats(group, memory, maxRows);
+      const space = memory[group.id];
+      if (space.color === undefined) {
+        let color = 0;
+        while (usedColors.has(color) && color < SPACE_COLORS) color += 1;
+        space.color = color < SPACE_COLORS ? color : usedColors.size % SPACE_COLORS;
+        usedColors.add(space.color);
+      }
+      const colorIndex = space.color;
       const cols = columnsFor(members.length, maxRows);
       const rows = Math.ceil(members.length / cols);
       const width = cols * SLOT_W;
