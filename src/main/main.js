@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, screen } = require('electron');
 const path = require('path');
 const os = require('os');
 const http = require('http');
@@ -50,7 +50,9 @@ function createWindow() {
   window.once('ready-to-show', () => {
     window.maximize();
     window.show();
+    windowDisplay = screen.getDisplayMatching(window.getBounds()).id;
   });
+  window.on('moved', followDisplay);
   window.webContents.on('console-message', ({ level, message, lineNumber, sourceId }) => {
     if (level === 'warning' || level === 'error') console.error(`[renderer] ${message} (${sourceId}:${lineNumber})`);
   });
@@ -88,6 +90,38 @@ ipcMain.on('layout:state', (_event, state) => {
     if (item) item.checked = Boolean(state[pane]);
   }
 });
+
+// Several displays: macOS remembers the size from before maximising, on the display where that was,
+// so a window dragged to another display and maximised there jumped back. A window that filled its
+// display fills the next one instead, with a smaller frame there to return to.
+let windowDisplay = null;
+
+function fillDisplay(display) {
+  const area = display.workArea;
+  const inset = (size) => Math.round(size * 0.1);
+  if (window.isMaximized()) window.unmaximize();
+  window.setBounds({ x: area.x + inset(area.width), y: area.y + inset(area.height), width: area.width - 2 * inset(area.width), height: area.height - 2 * inset(area.height) });
+  window.maximize();
+  windowDisplay = display.id;
+}
+
+function moveToNextDisplay() {
+  const displays = screen.getAllDisplays();
+  if (!window || displays.length < 2) return;
+  const current = screen.getDisplayMatching(window.getBounds());
+  fillDisplay(displays[(displays.findIndex((display) => display.id === current.id) + 1) % displays.length]);
+}
+
+// dragged to another display: if it filled the one it came from, it fills the new one
+function followDisplay() {
+  const display = screen.getDisplayMatching(window.getBounds());
+  if (display.id === windowDisplay) return;
+  const previous = screen.getAllDisplays().find((candidate) => candidate.id === windowDisplay);
+  const bounds = window.getBounds();
+  const filled = window.isMaximized() || (previous && bounds.width >= previous.workArea.width * 0.9 && bounds.height >= previous.workArea.height * 0.9);
+  if (filled) fillDisplay(display);
+  else windowDisplay = display.id;
+}
 
 function showShortcuts() {
   dialog.showMessageBox(window, { message: i18n.t('shortcutsTitle'), detail: i18n.t('shortcuts').join('\n'), buttons: ['OK'] });
@@ -164,7 +198,18 @@ function installMenu() {
           announcementToggle(i18n.t('announceBlocked'), 'announceBlocked'),
         ],
       },
-      { role: 'windowMenu' },
+      {
+        role: 'window',
+        label: i18n.t('menuWindow'),
+        submenu: [
+          { role: 'minimize' },
+          { role: 'zoom' },
+          { type: 'separator' },
+          { label: i18n.t('nextDisplay'), accelerator: 'Alt+CmdOrCtrl+Right', click: moveToNextDisplay },
+          { type: 'separator' },
+          { role: 'front' },
+        ],
+      },
       { role: 'help', submenu: [{ label: i18n.t('shortcutsMenu'), accelerator: 'CmdOrCtrl+/', click: showShortcuts }] },
     ]),
   );

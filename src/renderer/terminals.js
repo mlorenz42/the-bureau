@@ -36,6 +36,19 @@
     return path.replace(/[^\p{L}\p{N}_\-.,:/@%+=]/gu, (character) => `\\${character}`);
   }
 
+  const RESIZE_SETTLE_MS = 150;
+
+  // Every pane re-measures its characters when the window lands on a display with another pixel
+  // density; the media query only matches the density it was made for, so it is renewed each time.
+  const displayWatchers = new Set();
+  (function watchDensity() {
+    const query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    query.addEventListener('change', () => {
+      for (const remeasure of displayWatchers) remeasure();
+      watchDensity();
+    }, { once: true });
+  })();
+
   function createPane(kind, host, { label, onExit, onTitle } = {}) {
     const terminal = new Terminal({
       fontFamily,
@@ -66,16 +79,37 @@
       terminal.focus();
     });
 
+    // The terminal follows its pane at once, but the program in it (Herdr, the shell) only hears of
+    // the new size once it has held for a moment: dragging the window or a divider would otherwise
+    // make Herdr redraw dozens of times a second, and it garbled while being dragged across displays.
+    let resizeTimer = null;
+    let sentSize = '';
     function refit() {
       if (!host.offsetWidth || !host.offsetHeight) return;
       fit.fit();
-      if (ptyId) window.office.resizeTerminal(ptyId, terminal.cols, terminal.rows);
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        const size = `${terminal.cols}x${terminal.rows}`;
+        if (!ptyId || size === sentSize) return;
+        sentSize = size;
+        window.office.resizeTerminal(ptyId, terminal.cols, terminal.rows);
+      }, RESIZE_SETTLE_MS);
+    }
+
+    // On another display the characters can have another width (Retina or not) while the pane keeps
+    // its size: measure them again by setting the font size anew, then fit.
+    function remeasure() {
+      const size = terminal.options.fontSize;
+      terminal.options.fontSize = size + 1;
+      terminal.options.fontSize = size;
+      refit();
     }
 
     async function start() {
       exited = false;
-      refit();
+      if (host.offsetWidth && host.offsetHeight) fit.fit();
       ptyId = await window.office.openTerminal(kind, terminal.cols, terminal.rows);
+      sentSize = `${terminal.cols}x${terminal.rows}`;
     }
 
     terminal.attachCustomKeyEventHandler((event) => {
@@ -106,6 +140,7 @@
     });
     const observer = new ResizeObserver(refit);
     observer.observe(host);
+    displayWatchers.add(remeasure);
 
     start();
     const handle = {
@@ -119,6 +154,8 @@
       dispose() {
         panes.delete(handle);
         observer.disconnect();
+        displayWatchers.delete(remeasure);
+        clearTimeout(resizeTimer);
         unsubscribeData();
         unsubscribeExit();
         if (ptyId) window.office.closeTerminal(ptyId);
