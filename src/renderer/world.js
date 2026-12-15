@@ -66,7 +66,7 @@
         bandHeight = 0;
       }
       // one free row above each team for its name plate, so the plate never covers a desk
-      blocks.push({ label: group.label, colorIndex, x, y: y + SIGN_ROWS, cols, rows, members });
+      blocks.push({ id: group.id, label: group.label, colorIndex, x, y: y + SIGN_ROWS, cols, rows, members });
       x += width + BLOCK_GAP;
       bandHeight = Math.max(bandHeight, SIGN_ROWS + rows * SLOT_H);
     });
@@ -119,14 +119,34 @@
     const space = memory[group.id] || { capacity: 0, slots: {} };
     memory[group.id] = space;
     for (const key of Object.keys(space.slots)) if (!group.keys.includes(key)) delete space.slots[key];
+    // Desks follow the tab order: the agents fill the desks they hold in tab order, so a tab moved in
+    // Herdr moves its desk, and a closed tab leaves its desk free without anyone moving up.
+    const inTabOrder = () => {
+      const seated = group.keys.filter((key) => space.slots[key] !== undefined);
+      const held = seated.map((key) => space.slots[key]).sort((a, b) => a - b);
+      seated.forEach((key, index) => {
+        space.slots[key] = held[index];
+      });
+    };
+    inTabOrder();
     const taken = new Set(Object.values(space.slots));
-    for (const key of group.keys) {
-      if (space.slots[key] !== undefined) continue;
-      let slot = 0;
-      while (taken.has(slot)) slot += 1;
+    let outOfOrder = false;
+    group.keys.forEach((key, index) => {
+      if (space.slots[key] !== undefined) return;
+      // a free desk between its tab neighbours' desks moves nobody; failing that the first free desk
+      const before = Math.max(-1, ...group.keys.slice(0, index).map((other) => space.slots[other] ?? -1));
+      const after = Math.min(...group.keys.slice(index + 1).map((other) => space.slots[other] ?? Infinity), Math.max(space.capacity, before + 1));
+      let slot = before + 1;
+      while (slot < after && taken.has(slot)) slot += 1;
+      if (slot >= after) {
+        slot = 0;
+        while (taken.has(slot)) slot += 1;
+        outOfOrder = true;
+      }
       space.slots[key] = slot;
       taken.add(slot);
-    }
+    });
+    if (outOfOrder) inTabOrder();
     const highest = Math.max(-1, ...taken) + 1;
     // A team grows and shrinks in whole rows of desks: with at least one free desk, rounded up to a
     // full row. So a new or closed tab only rearranges the office when a row fills up or empties,
@@ -275,6 +295,7 @@
     };
     for (const teamBlock of plan.blocks) {
       spaceAreas.push({
+        id: teamBlock.id,
         label: teamBlock.label,
         colorIndex: teamBlock.colorIndex,
         x: teamBlock.x,

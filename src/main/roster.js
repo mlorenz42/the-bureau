@@ -136,6 +136,7 @@ function createRoster(storePath, names) {
         space: herdrAgent.space,
         spaceNumber: herdrAgent.spaceNumber,
         tabNumber: herdrAgent.tabNumber,
+        tabId: herdrAgent.tabId,
         statusSince: previous && previous.status === herdrAgent.status ? previous.statusSince : Date.now(),
       };
       if (previous && previous.status !== agent.status) {
