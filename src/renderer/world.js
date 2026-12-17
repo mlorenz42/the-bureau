@@ -62,12 +62,12 @@
     const colorUses = new Array(SPACE_COLORS).fill(0);
     for (const id of groups.keys()) if (memory[id]?.color !== undefined) colorUses[memory[id].color % SPACE_COLORS] += 1;
     // a colour held by more spaces than its fair share (an earlier version gave every space after
-    // the eighth the first colour) gives its later spaces a new one
+    // the eighth the first colour) gives its later spaces a new one, unless it was chosen by hand
     const fairShare = Math.ceil(groups.size / SPACE_COLORS);
     const seen = new Array(SPACE_COLORS).fill(0);
     for (const id of groups.keys()) {
       const color = memory[id]?.color;
-      if (color === undefined) continue;
+      if (color === undefined || memory[id].colorChosen) continue;
       seen[color % SPACE_COLORS] += 1;
       if (seen[color % SPACE_COLORS] > fairShare) {
         colorUses[color % SPACE_COLORS] -= 1;
@@ -95,7 +95,9 @@
       x += width + BLOCK_GAP;
       bandHeight = Math.max(bandHeight, SIGN_ROWS + rows * SLOT_H);
     });
-    for (const spaceId of Object.keys(memory)) if (!groups.has(spaceId)) delete memory[spaceId];
+    // forget spaces that are gone, but not while no agents are known at all (before Herdr's first
+    // answer at startup, or while it can't be reached), or every chosen colour would be lost
+    if (agents.length) for (const spaceId of Object.keys(memory)) if (!groups.has(spaceId)) delete memory[spaceId];
     const bottom = Math.max(y + bandHeight, top + 3 * SLOT_H);
     return { cols, blocks, bottom, roomHeight, top, maxRows, signature: JSON.stringify({ cols, roomHeight, blocks }) };
   }
@@ -624,5 +626,5 @@
     return [start, to];
   }
 
-  window.World = { TILE, FLOOR, WALL, DESK, TABLE, DECOR, GLASS, planSpaces, planForAspect, buildWorld, walkable, crossesPartition, findPath };
+  window.World = { TILE, FLOOR, WALL, DESK, TABLE, DECOR, GLASS, SPACE_COLORS, planSpaces, planForAspect, buildWorld, walkable, crossesPartition, findPath };
 })();

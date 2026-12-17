@@ -1,6 +1,6 @@
 /* global window, document, requestAnimationFrame */
 (function () {
-  const { TILE, planForAspect, buildWorld, walkable, crossesPartition, findPath } = window.World;
+  const { TILE, SPACE_COLORS, planForAspect, buildWorld, walkable, crossesPartition, findPath } = window.World;
   const SEATING_KEY = 'the-bureau.seating';
   const Sprites = window.Sprites;
 
@@ -1080,6 +1080,18 @@
     return { id: agent.tabId, space: area.id, side, bar: { x, top: (edge.y - 1) * TILE + 10, bottom: (edge.y + 4) * TILE - 4 } };
   }
 
+  // A click on a team's plate gives the team the next colour; the choice is kept with its seats and
+  // stays when the space moves or the app restarts (two teams may then share a colour on purpose).
+  function nextSpaceColor(spaceId) {
+    const space = seating[spaceId];
+    if (!space) return;
+    space.color = ((space.color ?? 0) + 1) % SPACE_COLORS;
+    space.colorChosen = true;
+    planKey = ''; // plan again, with the new colour
+    arrangeBySpace();
+    markDirty();
+  }
+
   function endDrag() {
     drag = null;
     canvas.style.cursor = '';
@@ -1107,7 +1119,8 @@
       const ended = drag;
       endDrag();
       if (!ended.active) {
-        clickOffice(ended.down);
+        if (ended.kind === 'space') nextSpaceColor(ended.id);
+        else clickOffice(ended.down);
         return;
       }
       // let go anywhere but over the office, the drag is called off
