@@ -142,6 +142,20 @@ function createRoster(storePath, names) {
       if (previous && previous.status !== agent.status) {
         transitions.push({ agent, from: previous.status, to: agent.status });
       }
+      // When it finished and since when it waits, kept in roster.json: Herdr turns "done" into
+      // "idle" once the tab has been looked at, so the office shows the time instead.
+      const keep = (field, value) => {
+        if (identity[field] === value) return;
+        if (value === undefined) delete identity[field];
+        else identity[field] = value;
+        changed = true;
+      };
+      if (agent.status === 'working') keep('finishedAt', undefined);
+      else if (previous?.status === 'working' && (agent.status === 'done' || agent.status === 'idle')) keep('finishedAt', Date.now());
+      if (agent.status !== 'blocked') keep('waitingSince', undefined);
+      else if (previous && previous.status !== 'blocked') keep('waitingSince', Date.now());
+      agent.finishedAt = identity.finishedAt ?? null;
+      agent.waitingSince = identity.waitingSince ?? null;
       live.set(id, agent);
     }
 

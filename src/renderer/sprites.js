@@ -521,18 +521,24 @@
     ctx.font = `600 ${prefixSize}px -apple-system, system-ui, sans-serif`;
     const prefixWidth = split ? ctx.measureText(split[1]).width : 0;
     const prefixHeight = split ? prefixSize + lineGap : 0;
+    // a last, smaller line: how long ago the agent finished, or since when it waits (character.since)
+    const since = !compact && character.since ? character.since : '';
+    const sinceSize = taskSize * 0.9;
+    ctx.font = `${sinceSize}px -apple-system, system-ui, sans-serif`;
+    const sinceWidth = since ? ctx.measureText(since).width : 0;
+    const sinceHeight = since ? sinceSize + lineGap : 0;
     ctx.font = `${taskSize}px -apple-system, system-ui, sans-serif`;
     let maxLines = 2;
     if (inCubicle) {
       const room = (character.y + 3) * TILE - 4 - py; // down to the back wall of the cubicle below
-      const fixed = prefixHeight + nameSize + 4 / scale;
-      maxLines = Math.max(2, Math.min(4, Math.floor((room - fixed) / (taskSize + lineGap))));
+      const fixed = prefixHeight + nameSize + 4 / scale + sinceHeight;
+      maxLines = Math.max(since ? 1 : 2, Math.min(4, Math.floor((room - fixed) / (taskSize + lineGap))));
     }
     const taskLines = character.task && !compact ? wrapLines(ctx, character.task, maxWidth, maxLines) : [];
     const taskWidth = Math.max(0, ...taskLines.map((line) => ctx.measureText(line).width));
     const showDot = Boolean(character.status && !character.atDesk && !character.inLounge);
-    const width = Math.max(nameWidth + (showDot ? 12 / scale : 0), prefixWidth, taskWidth) + padding;
-    const height = prefixHeight + nameSize + 4 / scale + taskLines.length * (taskSize + lineGap);
+    const width = Math.max(nameWidth + (showDot ? 12 / scale : 0), prefixWidth, taskWidth, sinceWidth) + padding;
+    const height = prefixHeight + nameSize + 4 / scale + taskLines.length * (taskSize + lineGap) + sinceHeight;
     const box = { x: px - width / 2, w: width, h: height };
     const clashes = (y) => placed.some((other) => box.x < other.x + other.w && other.x < box.x + box.w && y < other.y + other.h && other.y < y + box.h);
     if (!character.moving && clashes(py)) {
@@ -569,6 +575,11 @@
     taskLines.forEach((line, index) => {
       ctx.fillText(line, px, py + prefixHeight + nameSize + 3 / scale + index * (taskSize + lineGap));
     });
+    if (since) {
+      ctx.fillStyle = highlighted ? 'rgba(255,255,255,0.85)' : '#94a3b8';
+      ctx.font = `${sinceSize}px -apple-system, system-ui, sans-serif`;
+      ctx.fillText(since, px, py + prefixHeight + nameSize + 3 / scale + taskLines.length * (taskSize + lineGap));
+    }
     ctx.restore();
   }
 
@@ -672,7 +683,7 @@
     }
   }
 
-  function drawDeskRug(ctx, desk, agent, onBreak) {
+  function drawDeskRug(ctx, desk, agent, onBreak, since = '') {
     const x = (desk.x - 1) * TILE + 6;
     const y = (desk.chair.y + 1) * TILE + 2;
     const w = 5 * TILE - 12;
@@ -709,7 +720,7 @@
     const taskFont = ctx.font;
     // on a break a small cup (drawn, like the other activity symbols) stands between dot and name
     const cupWidth = onBreak ? 12 : 0;
-    const who = fit(agent.name, 600, 10, 8);
+    const who = fit(since ? `${agent.name} · ${since}` : agent.name, 600, 10, 8);
     const whoWidth = ctx.measureText(who).width;
     const nameX = x + w / 2 + 3 + cupWidth / 2;
     const nameLeft = nameX - whoWidth / 2;

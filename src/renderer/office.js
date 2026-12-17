@@ -690,7 +690,7 @@
       // sits here); only a desk without an agent looks empty
       const state = agent ? agent.status : 'empty';
       Sprites.drawCubicle(ctx, desk, world, state);
-      if (agent && awayFromDesk(agent)) Sprites.drawDeskRug(ctx, desk, agent, loungeSeatByKey.has(agent.key));
+      if (agent && awayFromDesk(agent)) Sprites.drawDeskRug(ctx, desk, agent, loungeSeatByKey.has(agent.key), sinceText(agent, true));
     }
     for (const desk of world.desks) {
       const agent = agentByKey(desk.ownerKey);
@@ -709,6 +709,7 @@
       character.activity = activityOf(character, now);
       const agent = !character.isSubagent && agentByKey(character.key);
       character.atDesk = Boolean(agent && character.seated && !awayFromDesk(agent));
+      character.since = agent ? sinceText(agent) : '';
       // in the lounge everyone is idle or on a break after finishing; the cubicle colour tells which
       character.inLounge = Boolean(agent && character.seated && loungeSeatByKey.has(character.key));
     }
@@ -897,6 +898,28 @@
     }
     return hit;
   }
+
+  // How long ago the agent finished (done or idle after working) or since when it waits for me:
+  // "fertig vor 12 Min.", "wartet seit 3 Min.", later "gestern 17:05" or a date; short: "12 Min."
+  function sinceText(agent, short = false) {
+    const at = agent.status === 'blocked' ? agent.waitingSince : agent.status === 'done' || agent.status === 'idle' ? agent.finishedAt : null;
+    if (!at) return '';
+    const forms = window.I18n.t(short ? 'sinceShort' : agent.status === 'blocked' ? 'sinceWaiting' : 'sinceDone');
+    const fill = (form, vars) => forms[form].replace(/\{(\w+)\}/g, (_, name) => vars[name] ?? '');
+    const lang = window.I18n.lang;
+    const when = new Date(at);
+    const time = when.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
+    const minutes = Math.floor((Date.now() - at) / 60000);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (minutes < 1) return forms.now;
+    if (minutes < 60) return fill('minutes', { n: minutes });
+    if (at >= today.getTime()) return fill('hours', { n: Math.floor(minutes / 60) });
+    if (at >= today.getTime() - 24 * 60 * 60 * 1000) return fill('yesterday', { time });
+    return fill('date', { date: when.toLocaleDateString(lang, { day: 'numeric', month: 'numeric' }), time });
+  }
+  // the minutes go on even while nothing else moves
+  setInterval(markDirty, 30 * 1000);
 
   function awayFromDesk(agent) {
     const character = characters.get(agent.key);
