@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const DEFAULTS = { announceDone: true, announceBlocked: true, followFocus: true, animations: true, appearance: 'system' };
+const DEFAULTS = { announceDone: true, announceBlocked: true, followFocus: true, animations: true, showTimes: true, appearance: 'system' };
 
 function loadSettings(file) {
   let stored = {};

@@ -901,7 +901,19 @@
 
   // How long ago the agent finished (done or idle after working) or since when it waits for me:
   // "fertig vor 12 Min.", "wartet seit 3 Min.", later "gestern 17:05" or a date; short: "12 Min."
+  // View > Show Times; the times are kept either way, so they are right when turned on again
+  let showTimes = true;
+  window.office.getShowTimes().then((enabled) => {
+    showTimes = enabled !== false;
+    markDirty();
+  });
+  window.office.onShowTimes((enabled) => {
+    showTimes = enabled !== false;
+    markDirty();
+  });
+
   function sinceText(agent, short = false) {
+    if (!showTimes) return '';
     const at = agent.status === 'blocked' ? agent.waitingSince : agent.status === 'done' || agent.status === 'idle' ? agent.finishedAt : null;
     if (!at) return '';
     const forms = window.I18n.t(short ? 'sinceShort' : agent.status === 'blocked' ? 'sinceWaiting' : 'sinceDone');

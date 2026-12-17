@@ -169,6 +169,15 @@ function installMenu() {
             },
           },
           {
+            label: i18n.t('showTimes'),
+            type: 'checkbox',
+            checked: settings.get('showTimes'),
+            click: (item) => {
+              settings.set('showTimes', item.checked);
+              send('show-times', item.checked);
+            },
+          },
+          {
             label: i18n.t('animations'),
             type: 'checkbox',
             checked: settings.get('animations'),
@@ -411,6 +420,7 @@ ipcMain.handle('tab:move-to-space', (_event, { moved, space, target, side }) => 
 ipcMain.handle('terminal:font', () => terminalFont());
 ipcMain.handle('follow-focus:get', () => settings.get('followFocus'));
 ipcMain.handle('animations:get', () => settings.get('animations'));
+ipcMain.handle('show-times:get', () => settings.get('showTimes'));
 // light or dark office: follows macOS unless View > Appearance says otherwise
 function currentTheme() {
   const mode = settings.get('appearance');

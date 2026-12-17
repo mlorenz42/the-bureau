@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('office', {
   getFollowFocus: () => ipcRenderer.invoke('follow-focus:get'),
   onFollowFocus: (callback) => subscribe('follow-focus', callback),
   getAnimations: () => ipcRenderer.invoke('animations:get'),
+  getShowTimes: () => ipcRenderer.invoke('show-times:get'),
+  onShowTimes: (callback) => subscribe('show-times', callback),
   getTheme: () => ipcRenderer.invoke('theme:get'),
   onTheme: (callback) => subscribe('theme', callback),
   getTerminalFontSize: () => ipcRenderer.invoke('terminal-font-size:get'),
