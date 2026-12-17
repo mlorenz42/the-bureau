@@ -57,16 +57,29 @@
     let y = top;
     let bandHeight = 0;
     // Each space keeps its colour as long as it exists, wherever it moves; a new space gets the
-    // first colour no other space has (with more spaces than colours, they repeat).
-    const usedColors = new Set([...groups.keys()].map((id) => memory[id]?.color).filter((color) => color !== undefined));
+    // colour the fewest spaces have, the first such one (so with more spaces than colours they
+    // repeat evenly).
+    const colorUses = new Array(SPACE_COLORS).fill(0);
+    for (const id of groups.keys()) if (memory[id]?.color !== undefined) colorUses[memory[id].color % SPACE_COLORS] += 1;
+    // a colour held by more spaces than its fair share (an earlier version gave every space after
+    // the eighth the first colour) gives its later spaces a new one
+    const fairShare = Math.ceil(groups.size / SPACE_COLORS);
+    const seen = new Array(SPACE_COLORS).fill(0);
+    for (const id of groups.keys()) {
+      const color = memory[id]?.color;
+      if (color === undefined) continue;
+      seen[color % SPACE_COLORS] += 1;
+      if (seen[color % SPACE_COLORS] > fairShare) {
+        colorUses[color % SPACE_COLORS] -= 1;
+        delete memory[id].color;
+      }
+    }
     [...groups.values()].forEach((group) => {
       const members = assignSeats(group, memory, maxRows);
       const space = memory[group.id];
       if (space.color === undefined) {
-        let color = 0;
-        while (usedColors.has(color) && color < SPACE_COLORS) color += 1;
-        space.color = color < SPACE_COLORS ? color : usedColors.size % SPACE_COLORS;
-        usedColors.add(space.color);
+        space.color = colorUses.indexOf(Math.min(...colorUses));
+        colorUses[space.color] += 1;
       }
       const colorIndex = space.color;
       const cols = columnsFor(members.length, maxRows);
